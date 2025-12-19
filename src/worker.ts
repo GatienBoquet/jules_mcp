@@ -1,5 +1,15 @@
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { createMcpServer, createClient, type Env } from "./server.js";
+import {
+  logMcpRequest,
+  logMcpResponse,
+  logJulesAction,
+  logJulesSession,
+  logJulesMessage,
+  logJulesActivities,
+  updateAnalytics,
+  getCurrentDate,
+} from "./db/logger.js";
 
 /**
  * Verify authentication token from request headers
@@ -102,11 +112,154 @@ function initializeServer(env: Env): StreamableHTTPServerTransport {
 }
 
 /**
+ * Extract tool information from MCP request body
+ */
+function extractToolInfo(body: any): {
+  mcpMethod?: string;
+  toolName?: string;
+  parameters?: any;
+} {
+  if (!body) return {};
+
+  const mcpMethod = body.method || body.jsonrpc ? `${body.method || "unknown"}` : undefined;
+
+  // Extract tool name and parameters for tool calls
+  let toolName: string | undefined;
+  let parameters: any;
+
+  if (body.method === "tools/call" && body.params) {
+    toolName = body.params.name;
+    parameters = body.params.arguments;
+  } else if (body.params) {
+    parameters = body.params;
+  }
+
+  return { mcpMethod, toolName, parameters };
+}
+
+/**
+ * Log Jules-specific actions based on tool calls
+ */
+async function logToolAction(
+  env: Env,
+  requestId: string,
+  toolName: string,
+  parameters: any,
+  result: any,
+  success: boolean,
+  error?: string
+): Promise<void> {
+  if (!env.DB) return;
+
+  try {
+    // Log the action
+    await logJulesAction(env.DB, {
+      mcpRequestId: requestId,
+      actionType: toolName,
+      actionData: parameters,
+      result: result,
+      success: success,
+      errorMessage: error,
+    });
+
+    // Handle specific tool types
+    switch (toolName) {
+      case "jules_create_session":
+        if (success && result?.content?.[0]?.text) {
+          try {
+            const sessionData = JSON.parse(result.content[0].text);
+            const sessionId = sessionData.name || sessionData.id;
+
+            if (sessionId) {
+              await logJulesSession(env.DB, {
+                sessionId: sessionId,
+                source: parameters.source,
+                title: parameters.title,
+                startingBranch: parameters.startingBranch,
+                requirePlanApproval: parameters.requirePlanApproval,
+                status: "active",
+              });
+
+              // Log the initial prompt as a message to Jules
+              await logJulesMessage(env.DB, {
+                sessionId: sessionId,
+                mcpRequestId: requestId,
+                direction: "to_jules",
+                messageType: "prompt",
+                content: parameters.prompt,
+              });
+            }
+          } catch (e) {
+            // Parsing error, skip session-specific logging
+          }
+        }
+        break;
+
+      case "jules_send_message":
+        if (parameters.sessionId && parameters.prompt) {
+          await logJulesMessage(env.DB, {
+            sessionId: parameters.sessionId,
+            mcpRequestId: requestId,
+            direction: "to_jules",
+            messageType: "message",
+            content: parameters.prompt,
+          });
+        }
+        break;
+
+      case "jules_list_activities":
+        if (success && result?.content?.[0]?.text) {
+          try {
+            const activitiesData = JSON.parse(result.content[0].text);
+            if (activitiesData.activities && Array.isArray(activitiesData.activities)) {
+              await logJulesActivities(env.DB, {
+                sessionId: parameters.sessionId,
+                activities: activitiesData.activities.map((a: any) => ({
+                  activityId: a.name || a.id,
+                  activityType: a.type,
+                  content: JSON.stringify(a),
+                  status: a.status,
+                })),
+              });
+            }
+          } catch (e) {
+            // Parsing error, skip activities logging
+          }
+        }
+        break;
+
+      case "jules_approve_plan":
+        if (parameters.sessionId) {
+          await logJulesMessage(env.DB, {
+            sessionId: parameters.sessionId,
+            mcpRequestId: requestId,
+            direction: "to_jules",
+            messageType: "plan_approval",
+            content: "Plan approved",
+          });
+        }
+        break;
+    }
+
+    // Update analytics
+    await updateAnalytics(env.DB, {
+      metricType: "tool_usage",
+      metricDate: getCurrentDate(),
+      value: 1,
+      metadata: { toolName },
+    });
+  } catch (error) {
+    console.error("Failed to log tool action:", error);
+  }
+}
+
+/**
  * Cloudflare Workers fetch handler
  */
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+    const startTime = Date.now();
 
     // Handle CORS preflight
     if (request.method === "OPTIONS") {
@@ -123,28 +276,88 @@ export default {
 
     // Health check endpoint
     if (url.pathname === "/health") {
+      // Update analytics for health checks
+      if (env.DB) {
+        ctx.waitUntil(
+          updateAnalytics(env.DB, {
+            metricType: "health_checks",
+            metricDate: getCurrentDate(),
+            value: 1,
+          })
+        );
+      }
       return createHealthResponse();
     }
 
     // MCP endpoint - requires authentication
     if (url.pathname === "/mcp" || url.pathname === "/") {
       // Verify authentication
-      if (!verifyAuth(request, env)) {
+      const authValid = verifyAuth(request, env);
+
+      // Log request (do this regardless of auth success for security monitoring)
+      let requestId: string | null = null;
+      let body: any = null;
+      let toolInfo: { mcpMethod?: string; toolName?: string; parameters?: any } = {};
+
+      try {
+        // Get request body
+        if (request.method === "POST") {
+          const contentType = request.headers.get("content-type") || "";
+          if (contentType.includes("application/json")) {
+            body = await request.json();
+            toolInfo = extractToolInfo(body);
+          }
+        }
+
+        // Log the request
+        requestId = await logMcpRequest(env.DB, {
+          method: request.method,
+          path: url.pathname,
+          mcpMethod: toolInfo.mcpMethod,
+          toolName: toolInfo.toolName,
+          parameters: toolInfo.parameters,
+          authValid: authValid,
+          ipAddress: request.headers.get("cf-connecting-ip") || undefined,
+          userAgent: request.headers.get("user-agent") || undefined,
+        });
+
+        // Update analytics for requests
+        if (env.DB) {
+          ctx.waitUntil(
+            updateAnalytics(env.DB, {
+              metricType: "total_requests",
+              metricDate: getCurrentDate(),
+              value: 1,
+            })
+          );
+        }
+      } catch (error) {
+        console.error("Error processing request:", error);
+      }
+
+      // Check auth after logging
+      if (!authValid) {
+        const durationMs = Date.now() - startTime;
+
+        // Log failed auth response
+        if (requestId && env.DB) {
+          ctx.waitUntil(
+            logMcpResponse(env.DB, {
+              requestId: requestId,
+              statusCode: 401,
+              success: false,
+              errorMessage: "Unauthorized",
+              durationMs,
+            })
+          );
+        }
+
         return createUnauthorizedResponse();
       }
 
       try {
         // Initialize server (lazy initialization)
         const transport = initializeServer(env);
-
-        // Get request body
-        let body: any = null;
-        if (request.method === "POST") {
-          const contentType = request.headers.get("content-type") || "";
-          if (contentType.includes("application/json")) {
-            body = await request.json();
-          }
-        }
 
         // Create a simplified request object that matches what the transport expects
         const transportRequest = {
@@ -203,16 +416,84 @@ export default {
           offset += chunk.length;
         }
 
+        const durationMs = Date.now() - startTime;
+        const responseText = new TextDecoder().decode(combined);
+        let responseData: any;
+        try {
+          responseData = JSON.parse(responseText);
+        } catch {
+          responseData = responseText;
+        }
+
+        // Log successful response
+        if (requestId && env.DB) {
+          ctx.waitUntil(
+            logMcpResponse(env.DB, {
+              requestId: requestId,
+              statusCode: responseStatus,
+              success: responseStatus >= 200 && responseStatus < 300,
+              responseData: responseData,
+              durationMs,
+            })
+          );
+
+          // Log tool-specific actions
+          if (toolInfo.toolName && requestId) {
+            ctx.waitUntil(
+              logToolAction(
+                env,
+                requestId,
+                toolInfo.toolName,
+                toolInfo.parameters,
+                responseData,
+                responseStatus >= 200 && responseStatus < 300,
+                responseStatus >= 400 ? `HTTP ${responseStatus}` : undefined
+              )
+            );
+          }
+        }
+
         return new Response(combined, {
           status: responseStatus,
           headers: responseHeaders,
         });
       } catch (error) {
         console.error("MCP handler error:", error);
+        const durationMs = Date.now() - startTime;
+        const errorMessage = error instanceof Error ? error.message : String(error);
+
+        // Log error response
+        if (requestId && env.DB) {
+          ctx.waitUntil(
+            logMcpResponse(env.DB, {
+              requestId: requestId,
+              statusCode: 500,
+              success: false,
+              errorMessage: errorMessage,
+              durationMs,
+            })
+          );
+
+          // Log tool action failure
+          if (toolInfo.toolName) {
+            ctx.waitUntil(
+              logToolAction(
+                env,
+                requestId,
+                toolInfo.toolName,
+                toolInfo.parameters,
+                null,
+                false,
+                errorMessage
+              )
+            );
+          }
+        }
+
         return new Response(
           JSON.stringify({
             error: "Internal Server Error",
-            message: error instanceof Error ? error.message : String(error),
+            message: errorMessage,
           }),
           {
             status: 500,

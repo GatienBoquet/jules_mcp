@@ -39,7 +39,24 @@ npx wrangler secret put MCP_AUTH_TOKEN
 # Enter a secure random token (e.g., generate with: openssl rand -hex 32)
 ```
 
-### 4. Deploy
+### 4. Set Up D1 Database (Optional but Recommended)
+
+The server includes comprehensive logging using Cloudflare D1. To enable it:
+
+```bash
+# Apply database migrations
+npx wrangler d1 migrations apply jules_mcp --remote
+```
+
+This creates tables for logging all requests, responses, Jules sessions, messages, and analytics.
+
+**See [D1_LOGGING.md](./D1_LOGGING.md) for detailed documentation on:**
+- Database schema and tables
+- Querying logs and analytics
+- Session tracking
+- Performance monitoring
+
+### 5. Deploy
 
 ```bash
 npm run deploy

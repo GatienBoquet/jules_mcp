@@ -3,11 +3,13 @@ import { ZodError } from "zod";
 import { JulesClient } from "./client/jules-client.js";
 import { tools } from "./tools/index.js";
 import { resources } from "./resources/index.js";
+import type { D1Database } from "./db/logger.js";
 
 export interface Env {
   JULES_API_KEY: string;
   MCP_AUTH_TOKEN?: string;
   AUTH_DISABLED?: string;
+  DB?: D1Database;
 }
 
 /**

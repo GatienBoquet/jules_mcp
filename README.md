@@ -4,13 +4,14 @@
 
 `jules-mcp-server` connects your AI coding assistant (such as Claude, Cursor, or Copilot) to the [Jules API](https://jules.ai), enabling autonomous coding sessions directly from your IDE. This version is deployed as a **Cloudflare Worker** for always-on, globally distributed access.
 
-## [Deployment Guide](./DEPLOYMENT.md) | [Changelog](./CHANGELOG.md)
+## [Deployment Guide](./DEPLOYMENT.md) | [D1 Logging](./D1_LOGGING.md) | [Changelog](./CHANGELOG.md)
 
 ## Key features
 
 - ✅ **Always-on**: Deployed to Cloudflare Workers - no local server required
 - ✅ **Globally distributed**: Low-latency access from anywhere
 - ✅ **Secure**: Token-based authentication with configurable access control
+- ✅ **Comprehensive logging**: D1 database tracks all requests, sessions, and Jules interactions
 - ✅ **Autonomous coding sessions**: Create and manage Jules coding sessions directly from your AI assistant
 - ✅ **GitHub integration**: Connect to your GitHub repositories through Jules sources
 - ✅ **Plan approval workflow**: Review and approve execution plans before Jules makes changes

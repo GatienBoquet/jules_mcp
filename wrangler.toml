@@ -16,6 +16,16 @@ format = "modules"
 [vars]
 AUTH_DISABLED = "false"
 
+# D1 Database for logging
+[[d1_databases]]
+binding = "DB"
+database_name = "jules_mcp"
+database_id = "3133a6f2-f2dc-4a1d-9aab-ce7fb5ce9e47"
+migrations_dir = "migrations"
+
 # Example of setting secrets (run these commands):
 # wrangler secret put JULES_API_KEY
 # wrangler secret put MCP_AUTH_TOKEN
+
+# D1 Database setup:
+# Run migrations: wrangler d1 migrations apply jules_mcp --remote

@@ -1,0 +1,15 @@
+# Jules MCP Server - Local Development Variables
+# Copy this file to .dev.vars for local development with `wrangler dev`
+
+# Required: Your Jules API key from Google AI Studio
+# Get your key at: https://aistudio.google.com/apikey
+JULES_API_KEY=your_jules_api_key_here
+
+# Optional: Authentication token for MCP endpoint
+# Generate with: openssl rand -hex 32
+# If not set, authentication is effectively disabled
+MCP_AUTH_TOKEN=your_mcp_auth_token_here
+
+# Optional: Disable authentication (not recommended for production)
+# Set to "true" to disable auth (default: "false")
+AUTH_DISABLED=false
