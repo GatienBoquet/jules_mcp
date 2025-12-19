@@ -3,6 +3,9 @@ main = "src/worker.ts"
 compatibility_date = "2025-12-19"
 workers_dev = true
 
+[observability.logs]
+enabled=true
+
 # Build configuration
 [build]
 command = ""
@@ -29,3 +32,4 @@ migrations_dir = "migrations"
 
 # D1 Database setup:
 # Run migrations: wrangler d1 migrations apply jules_mcp --remote
+
