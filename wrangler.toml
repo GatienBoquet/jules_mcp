@@ -1,0 +1,21 @@
+name = "jules-mcp"
+main = "src/worker.ts"
+compatibility_date = "2025-12-19"
+workers_dev = true
+
+# Build configuration
+[build]
+command = ""
+
+# Build settings for TypeScript
+[build.upload]
+format = "modules"
+
+# Environment variables (non-sensitive)
+# Secrets should be set via: wrangler secret put <KEY>
+[vars]
+AUTH_DISABLED = "false"
+
+# Example of setting secrets (run these commands):
+# wrangler secret put JULES_API_KEY
+# wrangler secret put MCP_AUTH_TOKEN

@@ -1,19 +1,22 @@
-# Unofficial Jules MCP Server
+# Jules MCP Server (Cloudflare Workers)
 
 [![npm version](https://img.shields.io/npm/v/jules-mcp-server.svg)](https://npmjs.org/package/jules-mcp-server)
 
-`jules-mcp-server` connects your AI coding assistant (such as Claude, Cursor, or Copilot) to the [Jules API](https://jules.ai), enabling autonomous coding sessions directly from your IDE. It acts as a Model Context Protocol (MCP) server, giving your AI assistant the ability to create coding sessions, manage tasks, and interact with Jules agents for automated software development.
+`jules-mcp-server` connects your AI coding assistant (such as Claude, Cursor, or Copilot) to the [Jules API](https://jules.ai), enabling autonomous coding sessions directly from your IDE. This version is deployed as a **Cloudflare Worker** for always-on, globally distributed access.
 
-## [Changelog](./CHANGELOG.md) | [Troubleshooting](#troubleshooting)
+## [Deployment Guide](./DEPLOYMENT.md) | [Changelog](./CHANGELOG.md)
 
 ## Key features
 
-- **Autonomous coding sessions**: Create and manage Jules coding sessions directly from your AI assistant
-- **GitHub integration**: Connect to your GitHub repositories through Jules sources
-- **Plan approval workflow**: Review and approve execution plans before Jules makes changes
-- **Real-time activity tracking**: Monitor session progress and view detailed activity logs
-- **Type-safe validation**: Runtime validation with Zod ensures all inputs are validated before API calls
-- **Streamable HTTP transport**: Uses the MCP Streamable HTTP specification for reliable communication
+- ✅ **Always-on**: Deployed to Cloudflare Workers - no local server required
+- ✅ **Globally distributed**: Low-latency access from anywhere
+- ✅ **Secure**: Token-based authentication with configurable access control
+- ✅ **Autonomous coding sessions**: Create and manage Jules coding sessions directly from your AI assistant
+- ✅ **GitHub integration**: Connect to your GitHub repositories through Jules sources
+- ✅ **Plan approval workflow**: Review and approve execution plans before Jules makes changes
+- ✅ **Real-time activity tracking**: Monitor session progress and view detailed activity logs
+- ✅ **Type-safe validation**: Runtime validation with Zod ensures all inputs are validated before API calls
+- ✅ **Streamable HTTP transport**: Uses the MCP Streamable HTTP specification for reliable communication
 
 ## Disclaimers
 
@@ -21,75 +24,133 @@
 
 ## Requirements
 
-- [Node.js](https://nodejs.org/) v18 or newer
+- [Cloudflare Account](https://dash.cloudflare.com/sign-up) (free tier works)
 - [Jules API account](https://developers.google.com/jules/api) with API key
+- [Node.js](https://nodejs.org/) v18 or newer
 - [npm](https://www.npmjs.com/)
 
-## Getting started
+## Quick Start
 
-### 1. Clone and install
+### 1. Install Dependencies
 
 ```bash
-git clone https://github.com/yourusername/jules-mcp-server.git
-cd jules-mcp-server
 npm install
 ```
 
-### 2. Configure environment
+### 2. Authenticate with Cloudflare
 
 ```bash
-cp .env.example .env
-# Edit .env and add your JULES_API_KEY
+npx wrangler login
 ```
 
-Your `.env` file should contain:
+### 3. Set Your Secrets
 
 ```bash
-JULES_API_KEY=your_api_key_here
-PORT=3323
-HOST=127.0.0.1
+# Required: Your Jules API key
+npx wrangler secret put JULES_API_KEY
+
+# Recommended: Authentication token for MCP endpoint
+npx wrangler secret put MCP_AUTH_TOKEN
+# Generate a secure token with: openssl rand -hex 32
 ```
 
-### 3. Start the server
+### 4. Deploy to Cloudflare Workers
 
 ```bash
-npm run dev
-# Server starts at http://127.0.0.1:3323/mcp
+npm run deploy
 ```
 
-For production:
+Your worker will be deployed to: `https://jules-mcp.<your-subdomain>.workers.dev`
 
-```bash
-npm run build
-npm run start:node
-```
+### 5. Configure Your MCP Client
 
-### 4. Configure your MCP client
-
-Add the following config to your MCP client:
+Add to your Claude Desktop config (`~/Library/Application Support/Claude/claude_desktop_config.json` on macOS):
 
 ```json
 {
   "mcpServers": {
     "jules": {
-      "type": "streamable-http",
-      "url": "http://127.0.0.1:3323/mcp"
+      "url": "https://jules-mcp.<subdomain>.workers.dev/mcp",
+      "transport": {
+        "type": "streamable-http",
+        "headers": {
+          "Authorization": "Bearer <your-mcp-auth-token>"
+        }
+      }
     }
   }
 }
 ```
 
-> [!IMPORTANT]  
-> The Jules MCP server uses **Streamable HTTP** transport and must be running before connecting your MCP client. Unlike stdio-based servers, this server runs as a persistent HTTP service.
+> [!IMPORTANT]
+> Replace `<subdomain>` with your actual Cloudflare Workers subdomain and `<your-mcp-auth-token>` with the token you set in step 3.
 
-### MCP Client configuration
+### 6. Test the Connection
+
+```bash
+curl https://jules-mcp.<subdomain>.workers.dev/health
+```
+
+Should return:
+```json
+{
+  "ok": true,
+  "service": "jules-mcp",
+  "version": "0.3.0",
+  "timestamp": "2025-12-19T10:30:00.000Z"
+}
+```
+
+## Endpoints
+
+### `/mcp` - MCP Streamable HTTP Endpoint
+
+Main endpoint for Model Context Protocol communication.
+
+**Authentication Required:**
+- Header: `Authorization: Bearer <MCP_AUTH_TOKEN>`
+- Or: `x-mcp-auth: <MCP_AUTH_TOKEN>`
+
+### `/health` - Health Check
+
+Returns server status and version (no authentication required).
+
+## Development
+
+### Local Development
+
+Run the worker locally (requires secrets to be set):
+
+```bash
+npm run dev
+```
+
+This starts a local server at `http://localhost:8787`
+
+### View Live Logs
+
+Stream real-time logs from your deployed worker:
+
+```bash
+npm run tail
+```
+
+### Update Deployment
+
+After making code changes:
+
+```bash
+npm run deploy
+```
+
+## MCP Client Configuration
 
 <details>
   <summary>Claude Desktop</summary>
 
 Edit your Claude Desktop configuration file:
 
-**macOS:** `~/Library/Application Support/Claude/claude_desktop_config.json`  
+**macOS:** `~/Library/Application Support/Claude/claude_desktop_config.json`
 **Windows:** `%APPDATA%\Claude\claude_desktop_config.json`
 
 Add the Jules server configuration:
@@ -98,8 +159,13 @@ Add the Jules server configuration:
 {
   "mcpServers": {
     "jules": {
-      "type": "streamable-http",
-      "url": "http://127.0.0.1:3323/mcp"
+      "url": "https://jules-mcp.<subdomain>.workers.dev/mcp",
+      "transport": {
+        "type": "streamable-http",
+        "headers": {
+          "Authorization": "Bearer <your-mcp-auth-token>"
+        }
+      }
     }
   }
 }
@@ -112,8 +178,6 @@ Restart Claude Desktop after saving the configuration.
 <details>
   <summary>Cursor</summary>
 
-**Manual installation:**
-
 1. Go to `Cursor Settings` → `Features` → `MCP`
 2. Click `Add new global MCP server`
 3. Add the configuration:
@@ -122,8 +186,13 @@ Restart Claude Desktop after saving the configuration.
 {
   "mcpServers": {
     "jules": {
-      "type": "streamable-http",
-      "url": "http://127.0.0.1:3323/mcp"
+      "url": "https://jules-mcp.<subdomain>.workers.dev/mcp",
+      "transport": {
+        "type": "streamable-http",
+        "headers": {
+          "Authorization": "Bearer <your-mcp-auth-token>"
+        }
+      }
     }
   }
 }
@@ -131,50 +200,40 @@ Restart Claude Desktop after saving the configuration.
 
 4. Restart Cursor
 
-> [!NOTE]  
-> Make sure the Jules MCP server is running before starting Cursor. The server uses stateless mode for optimal Cursor compatibility.
+> [!NOTE]
+> The server uses stateless mode for optimal Cursor compatibility.
 
 </details>
 
 <details>
-  <summary>VS Code / Copilot</summary>
+  <summary>Google AI Studio / Gemini</summary>
 
-Follow the MCP installation [guide](https://code.visualstudio.com/docs/copilot/chat/mcp-servers#_add-an-mcp-server) and use the configuration provided above.
-
-> [!NOTE]  
-> Streamable HTTP support may vary by MCP client version. Ensure you're using a recent version that supports the `streamable-http` transport type.
+```json
+{
+  "mcp_servers": {
+    "jules": {
+      "endpoint": "https://jules-mcp.<subdomain>.workers.dev/mcp",
+      "headers": {
+        "x-mcp-auth": "<your-mcp-auth-token>"
+      }
+    }
+  }
+}
+```
 
 </details>
 
 <details>
   <summary>Other MCP Clients</summary>
 
-For other MCP clients that support Streamable HTTP transport, use the configuration provided above. Ensure the client supports:
+For other MCP clients that support Streamable HTTP transport, ensure the client supports:
 
 - MCP protocol version `2024-11-05` or newer
 - Streamable HTTP transport (`type: "streamable-http"`)
+- Custom headers for authentication
 - Stateless mode (no session management required)
 
 </details>
-
-### Your first prompt
-
-Enter the following prompt in your MCP client to verify the setup:
-
-```
-List my Jules sources
-```
-
-Your MCP client should call the `jules_list_sources` tool and display your connected GitHub repositories.
-
-To create a coding session:
-
-```
-Create a Jules session for sources/github/owner/repo with the prompt "Add a README file"
-```
-
-> [!TIP]  
-> Use `requirePlanApproval: true` when creating sessions to review changes before Jules executes them.
 
 ## Tools
 
@@ -254,53 +313,66 @@ Resources can be accessed directly by MCP clients for context gathering.
 
 ## Configuration
 
-The Jules MCP server supports the following environment variables:
+The server is configured via Cloudflare Workers secrets and environment variables.
 
-<!-- BEGIN CONFIGURATION -->
-
-* **`JULES_API_KEY`** (required)
-  Your Jules API key for authentication.
-  * **Type:** string
-
-* **`PORT`**
-  Port number for the HTTP server.
-  * **Type:** number
-  * **Default:** `3323`
-
-* **`HOST`**
-  Host address to bind the server to.
-  * **Type:** string
-  * **Default:** `127.0.0.1`
-
-* **`ALLOWED_ORIGINS`**
-  Comma-separated list of allowed origins for CORS.
-  * **Type:** string
-  * **Default:** `null,http://localhost`
-
-<!-- END CONFIGURATION -->
-
-Configure these in your `.env` file:
+### Secrets (Set via Wrangler)
 
 ```bash
-JULES_API_KEY=your_api_key_here
-PORT=3323
-HOST=127.0.0.1
-ALLOWED_ORIGINS=null,http://localhost
+# Required
+npx wrangler secret put JULES_API_KEY
+
+# Recommended (for authentication)
+npx wrangler secret put MCP_AUTH_TOKEN
 ```
+
+### Environment Variables (wrangler.toml)
+
+* **`AUTH_DISABLED`**
+  Disable authentication (not recommended for production)
+  * **Type:** string ("true" or "false")
+  * **Default:** `"false"`
+
+## Security
+
+### Authentication
+
+The worker supports two authentication methods:
+
+1. **Bearer Token** (recommended):
+   ```
+   Authorization: Bearer <MCP_AUTH_TOKEN>
+   ```
+
+2. **Custom Header**:
+   ```
+   x-mcp-auth: <MCP_AUTH_TOKEN>
+   ```
+
+### Best Practices
+
+1. ✅ Always set `MCP_AUTH_TOKEN` in production
+2. ✅ Use strong random tokens: `openssl rand -hex 32`
+3. ✅ Rotate credentials regularly
+4. ✅ Monitor access via `npm run tail`
+5. ✅ Never commit secrets to version control
+6. ❌ Don't set `AUTH_DISABLED=true` in production
 
 ## Architecture
 
-### Stateless mode
+### Cloudflare Workers Runtime
 
-The server runs in **stateless mode** (no session management) for optimal compatibility with MCP clients like Cursor. Each request is independent and doesn't require session ID headers.
+- **Stateless**: No persistent connections or state between requests
+- **Edge deployment**: Runs on Cloudflare's global network
+- **V8 isolates**: Fast cold starts, efficient resource usage
+- **HTTP-only**: No WebSockets or long-lived connections
 
 ### Transport
 
 Uses the MCP **Streamable HTTP** transport specification with:
-- JSON responses enabled (`enableJsonResponse: true`)
-- No session management (`sessionIdGenerator: undefined`)
-- CORS protection with configurable origins
-- Request/response logging for debugging
+- JSON responses enabled
+- No session management (stateless mode)
+- CORS support for browser-based clients
+- Token-based authentication
 
 ### Validation
 
@@ -310,96 +382,58 @@ All tool inputs are validated using Zod schemas before making API calls:
 - Saves API quota by catching errors early
 - Ensures type safety throughout the request pipeline
 
-See [VALIDATION_EXAMPLES.md](./VALIDATION_EXAMPLES.md) for detailed validation rules and examples.
-
 ## Troubleshooting
 
-### Server won't start
+### Deployment Issues
 
-**Problem:** Server fails to start or crashes immediately.
-
-**Solutions:**
-- Verify `JULES_API_KEY` is set in `.env`
-- Check that port 3323 is not already in use: `netstat -ano | findstr :3323` (Windows) or `lsof -i :3323` (macOS/Linux)
-- Ensure Node.js version is 18 or newer: `node --version`
-- Check server logs for specific error messages
-
-### Cursor shows "No tools"
-
-**Problem:** MCP connection appears to work, but no tools are listed.
+**Problem:** `wrangler deploy` fails
 
 **Solutions:**
-- Verify the server is running: `curl http://127.0.0.1:3323/mcp` should not return connection errors
-- Restart Cursor after making configuration changes
-- Check that the URL in your config is exactly `http://127.0.0.1:3323/mcp`
-- Ensure the server is using stateless mode (default configuration)
-- Try restarting the server: stop it and run `npm run dev` again
+- Run `npx wrangler whoami` to verify authentication
+- Check for TypeScript errors: `npm run build`
+- Ensure `wrangler.toml` is valid
 
-### CORS/Origin errors
+### Authentication Errors
 
-**Problem:** Server returns 403 Forbidden Origin errors.
+**Problem:** 401 Unauthorized responses
 
 **Solutions:**
-- Add `null` to `ALLOWED_ORIGINS` in `.env` for local development
-- For custom origins, update `ALLOWED_ORIGINS`: `ALLOWED_ORIGINS=null,http://localhost,http://127.0.0.1`
-- Restart the server after changing environment variables
+- Verify `MCP_AUTH_TOKEN` is set: `npx wrangler secret list`
+- Check that your client is sending the correct header
+- Ensure the token matches exactly (no extra spaces)
 
-### Validation errors
+### Missing API Key
 
-**Problem:** Tool calls fail with validation errors.
-
-**Solutions:**
-- Check the error message for specific field requirements
-- Verify session IDs match the format `sessions/{id}`
-- Verify source paths match the format `sources/github/owner/repo`
-- Ensure string lengths are within specified limits
-- See [VALIDATION_EXAMPLES.md](./VALIDATION_EXAMPLES.md) for correct input formats
-
-### API authentication errors
-
-**Problem:** Tools fail with 401 Unauthorized errors.
+**Problem:** "Missing JULES_API_KEY" error
 
 **Solutions:**
-- Verify your `JULES_API_KEY` is valid and active
-- Check that the API key has the necessary permissions
-- Ensure the `.env` file is in the project root directory
-- Restart the server after updating the API key
+- Set the secret: `npx wrangler secret put JULES_API_KEY`
+- Verify it's set: `npx wrangler secret list`
 
-### Connection timeouts
+### CORS Errors
 
-**Problem:** Requests to Jules API timeout or hang.
+**Problem:** Browser shows CORS errors
 
 **Solutions:**
-- Check your internet connection
-- Verify Jules API status at [status.jules.ai](https://status.jules.ai) (if available)
-- Increase timeout values if working with large repositories
-- Check firewall settings that might block outgoing HTTPS requests
+- The worker includes CORS headers by default
+- Check that you're using HTTPS (not HTTP)
+- Verify the request includes proper authentication
 
-## Development
+### Check Logs
 
-### Building from source
+Stream live logs to diagnose issues:
 
 ```bash
-npm install
-npm run build
+npm run tail
 ```
 
-The TypeScript source in `src/` compiles to JavaScript in `dist/`.
-
-### Running in development mode
-
-```bash
-npm run dev
-```
-
-This uses `tsx` to run TypeScript directly with hot reloading.
-
-### Project structure
+## Project Structure
 
 ```
 jules-mcp-server/
 ├── src/
-│   ├── server.ts           # Main server and MCP setup
+│   ├── worker.ts           # Cloudflare Workers entrypoint
+│   ├── server.ts           # MCP server factory
 │   ├── client/
 │   │   └── jules-client.ts # Jules API client
 │   ├── tools/
@@ -413,27 +447,25 @@ jules-mcp-server/
 │   │   └── index.ts        # MCP resources
 │   └── types/
 │       └── tool.ts         # Type definitions
-├── dist/                   # Compiled JavaScript
-├── .env                    # Environment configuration
+├── wrangler.toml           # Cloudflare Workers config
+├── DEPLOYMENT.md           # Detailed deployment guide
 └── package.json
 ```
 
-## Known limitations
+## Pricing
 
-### Streamable HTTP client support
+Cloudflare Workers free tier includes:
+- 100,000 requests per day
+- 10ms CPU time per request
 
-Not all MCP clients fully support the Streamable HTTP transport. This server is tested with:
-- ✅ Cursor (stateless mode)
-- ✅ Claude Desktop (with manual configuration)
-- ⚠️ VS Code/Copilot (limited support, check version)
+For most MCP use cases, this is more than sufficient.
 
-### Session management
+See [Cloudflare Workers Pricing](https://developers.cloudflare.com/workers/platform/pricing/) for details.
 
-The server uses stateless mode for compatibility. If you need stateful session management, you can modify `src/server.ts` to enable `sessionIdGenerator`, but this may break compatibility with some clients like Cursor.
+## Additional Documentation
 
-### Local-only access
-
-By default, the server binds to `127.0.0.1` (localhost only) for security. To allow remote access, change the `HOST` environment variable, but ensure you implement proper authentication and use HTTPS in production.
+- **[DEPLOYMENT.md](./DEPLOYMENT.md)** - Comprehensive deployment guide
+- **[CHANGELOG.md](./CHANGELOG.md)** - Version history and changes
 
 ## Contributing
 
@@ -451,5 +483,6 @@ MIT License - see LICENSE file for details.
 ## Support
 
 - **Issues:** [GitHub Issues](https://github.com/yourusername/jules-mcp-server/issues)
-- **Jules API:** [jules API](https://developers.google.com/jules/api)
+- **Jules API:** [Jules API Docs](https://developers.google.com/jules/api)
 - **MCP Specification:** [modelcontextprotocol.io](https://modelcontextprotocol.io)
+- **Cloudflare Workers:** [developers.cloudflare.com/workers](https://developers.cloudflare.com/workers/)

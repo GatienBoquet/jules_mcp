@@ -1,12 +1,8 @@
 {
   "name": "jules-mcp-server",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
-  "description": "MCP server connecting AI assistants to the Jules API for autonomous coding sessions",
-  "main": "dist/server.js",
-  "bin": {
-    "jules-mcp-server": "dist/server.js"
-  },
+  "description": "Cloudflare Workers MCP server connecting AI assistants to the Jules API for autonomous coding sessions",
   "files": [
     "dist",
     "README.md",
@@ -35,23 +31,19 @@
     "node": ">=18.0.0"
   },
   "scripts": {
-    "dev": "tsx src/server.ts",
-    "start": "tsx src/server.ts",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
     "build": "tsc -p tsconfig.json",
-    "start:node": "node dist/server.js",
-    "prepublishOnly": "npm run build",
-    "prepack": "npm run build"
+    "tail": "wrangler tail",
+    "cf-typegen": "wrangler types"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.19.0",
-    "dotenv": "^16.4.5",
-    "express": "^4.19.2",
     "zod": "^3.23.8"
   },
   "devDependencies": {
-    "@types/express": "^5.0.3",
-    "@types/node": "^24.6.2",
-    "tsx": "^4.19.1",
-    "typescript": "^5.6.3"
+    "@cloudflare/workers-types": "^4.20250117.0",
+    "typescript": "^5.6.3",
+    "wrangler": "^3.101.0"
   }
 }
